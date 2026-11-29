@@ -1,0 +1,56 @@
+{
+  "profile_id": "SYN-ALPHA",
+  "version": "1.0.0",
+  "status": "approved",
+  "synthetic": true,
+  "label": "Synthetic Profile Alpha - fictional jurisdiction, workflow testing only",
+  "scope": {
+    "jurisdiction": "Synthetica, Northern District (fictional)",
+    "facility_type": "vaccination_centre",
+    "supply_type": "public_programme",
+    "products": ["SYN-VAX-A", "SYN-VAX-B"]
+  },
+  "approval": {
+    "reviewed_by": "Synthetic reviewer (demo identity)",
+    "approved_at": "2026-11-27",
+    "review_due": "2027-05-27",
+    "sources": [
+      {
+        "title": "None - synthetic profile",
+        "note": "All values are invented to exercise the workflow. They are not clinical thresholds and do not represent any real country, programme or product."
+      }
+    ]
+  },
+  "timezone": "UTC",
+  "telemetry": {
+    "expected_interval_min": 5,
+    "gap_factor": 2.0,
+    "plausible_min_c": -40.0,
+    "plausible_max_c": 60.0,
+    "stuck_readings": 6
+  },
+  "excursion": {
+    "range_low_c": 2.5,
+    "range_high_c": 7.5,
+    "incident_persistence_min": 20,
+    "cumulative_budget_min": 45,
+    "recovery_min": 15,
+    "freeze_sensitive": true,
+    "quarantine_on_incident": false
+  },
+  "diagnosis": {
+    "min_independent_sources": 2
+  },
+  "actions": {
+    "quarantine_enabled": true,
+    "preventive_quarantine_on_uncertain": true,
+    "transfer_enabled": true,
+    "backup_min_inrange_min": 20
+  },
+  "escalation": {
+    "ticket_queue": "sandbox://tickets/cold-chain-duty",
+    "notice_channel": "sandbox://pager/night-duty",
+    "notice_recipients": ["role:night-duty-pharmacist-synthetic"],
+    "fallback_channel": "sandbox://board/cold-chain"
+  }
+}

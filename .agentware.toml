@@ -1,0 +1,6 @@
+# Agentware 2026 submission metadata
+track = "Open Track"
+pitch = "Frigil, the fridge vigil: a sandboxed cold-chain night watch that detects and investigates vaccine-fridge excursions, protects stock with reversible actions and hands every irreversible decision to a human, with each step in a live, hash-chained trace."
+name = "Frigil"
+license = "MIT"
+team = ["Sergio Ortega del Pino (solo)"]

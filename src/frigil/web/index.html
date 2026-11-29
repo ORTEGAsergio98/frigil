@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frigil · cold-chain night watch (synthetic sandbox)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='7' y='2.5' width='18' height='27' rx='3.5' fill='%230f1724' stroke='%23cfe3f5' stroke-width='2'/%3E%3Ccircle cx='20' cy='22' r='3' fill='%235ad1a0'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar" role="banner">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+      <rect x="7" y="2.5" width="18" height="27" rx="3.5" fill="none" stroke="currentColor" stroke-width="2"/>
+      <line x1="7" y1="12" x2="25" y2="12" stroke="currentColor" stroke-width="2"/>
+      <line x1="11" y1="6" x2="11" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      <line x1="11" y1="16" x2="11" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="20" cy="22" r="3" fill="#5ad1a0"/>
+    </svg>
+    <div>
+      <h1>Frigil</h1>
+      <p class="tagline">The fridge vigil: autonomous cold-chain incident agent</p>
+    </div>
+    <span class="badge badge-warn" title="All data, products, lots, people and channels are fictional">SYNTHETIC SANDBOX · NO REAL SYSTEMS</span>
+    <span class="badge badge-ai" title="Frigil is an AI agent and can make mistakes. Every release, use or disposal decision stays with a person.">AI AGENT · CAN MAKE MISTAKES</span>
+  </div>
+  <div class="kill-area">
+    <button id="soundBtn" class="btn btn-ghost btn-sound" type="button" aria-pressed="false" aria-label="Sound alerts off. Click to enable." title="Play a short sound when an incident opens or lots are quarantined">Sound: off</button>
+    <span id="killState" class="kill-state" role="status" aria-live="polite">Kill switch: armed</span>
+    <button id="killBtn" class="btn-kill" type="button" aria-describedby="killHelp">■ KILL SWITCH</button>
+    <button id="rearmBtn" class="btn btn-ghost" type="button" hidden>Re-arm</button>
+    <span id="killHelp" class="sr-only">Stops every running agent immediately and cancels pending tool and model calls.</span>
+  </div>
+  <div id="alertBar" class="alertbar" role="alert" hidden>
+    <span class="alert-dot" aria-hidden="true"></span>
+    <span id="alertText"></span>
+    <button id="alertAck" class="btn btn-small" type="button">Acknowledge</button>
+  </div>
+</header>
+
+<main id="main">
+  <section class="panel controls" aria-labelledby="ctlTitle">
+    <h2 id="ctlTitle">Run controls</h2>
+    <div class="mode" role="radiogroup" aria-label="Mode">
+      <label><input type="radio" name="mode" value="live" checked> New live run</label>
+      <label><input type="radio" name="mode" value="replay"> Replay saved trace</label>
+    </div>
+    <form id="liveForm" class="row">
+      <label>Scenario<select id="scenario" required></select></label>
+      <label>Policy profile<select id="profile"></select></label>
+      <label>Planner<select id="planner">
+        <option value="llm">LLM planner: the AI agent (hosted model)</option>
+        <option value="rules" selected>Rules planner (deterministic, no API key)</option>
+      </select></label>
+      <button class="btn btn-primary" type="submit" id="startBtn">▶ Start run</button>
+      <button class="btn" type="button" id="bothBtn" title="Start the same scenario under SYN-ALPHA and SYN-BETA to compare decisions">Run on both profiles</button>
+    </form>
+    <form id="replayForm" class="row" hidden>
+      <label>Saved trace<select id="traceSel"></select></label>
+      <button class="btn" type="submit">Load replay</button>
+    </form>
+    <p id="scenarioDesc" class="muted"></p>
+    <div id="loadErrors" class="load-errors" role="alert" hidden></div>
+    <p id="formMsg" class="msg" role="alert"></p>
+  </section>
+
+  <div id="replayBanner" class="banner" hidden role="status">REPLAY of a saved trace. This is <strong>not</strong> a new autonomous run; nothing is executed.</div>
+
+  <section class="panel status" aria-labelledby="stTitle">
+    <h2 id="stTitle" class="sr-only">Run status</h2>
+    <dl class="kpis" id="kpis">
+      <div><dt>Run</dt><dd id="kRun">–</dd></div>
+      <div><dt>Status</dt><dd id="kStatus">idle</dd></div>
+      <div><dt>Current step</dt><dd id="kStep">–</dd></div>
+      <div><dt>Simulated time (UTC)</dt><dd id="kSim">–</dd></div>
+      <div><dt>Policy</dt><dd id="kPolicy">–</dd></div>
+      <div><dt>Final state</dt><dd id="kFinal">–</dd></div>
+      <div><dt>Planner</dt><dd id="kPlanner">–</dd></div>
+      <div><dt>Usage and cost</dt><dd id="kUsage">–</dd></div>
+    </dl>
+    <p id="statusNote" class="status-note" role="status" aria-live="polite"></p>
+    <ol id="phases" class="phases" aria-label="Agent phases"></ol>
+  </section>
+
+  <section class="panel guide" id="guide" aria-labelledby="gdTitle">
+    <h2 id="gdTitle">How to use this console</h2>
+    <ol class="guide-steps">
+      <li><strong>Pick a scenario.</strong> <span>S01 is a good first night: a fridge warms up after a compressor fault, then recovers.</span></li>
+      <li><strong>Press Start run.</strong> <span>Frigil watches a synthetic night on its own: about 20 seconds of real time, no API key needed with the rules planner.</span></li>
+      <li><strong>See the AI agent.</strong> <span>No key? Choose <em>Replay saved trace</em>: a recorded night of the LLM planner, the AI agent, is already selected. With your own key in .env it also runs live.</span></li>
+      <li><strong>Follow the night.</strong> <span>The chart shows the temperature, the activity explains each step and why, and the report appears at the end.</span></li>
+      <li><strong>A person decides.</strong> <span>Frigil can hold lots in the sandbox, but releasing, using or discarding product is always a human decision.</span></li>
+    </ol>
+  </section>
+
+  <section class="panel" id="comparePanel" aria-labelledby="cmpTitle" hidden>
+    <h2 id="cmpTitle">Same scenario, different profiles</h2>
+    <p class="muted small">Latest run of this scenario under each profile. The event data is identical; only the loaded (synthetic) policy differs.</p>
+    <div class="table-wrap"><table id="compare"></table></div>
+  </section>
+  <div class="cols">
+    <div class="col-main">
+      <section class="panel p-chart" aria-labelledby="chTitle">
+        <div class="panel-head">
+          <h2 id="chTitle">Temperature (simulated) and data quality</h2>
+          <ul class="legend" aria-label="Chart legend">
+            <li><span class="sw sw-valid"></span>valid</li>
+            <li><span class="sw sw-warn"></span>valid with warning</li>
+            <li><span class="sw sw-suspect"></span>suspect (excluded)</li>
+            <li><span class="sw sw-invalid"></span>invalid (excluded)</li>
+            <li><span class="sw sw-band"></span>synthetic profile range</li>
+          </ul>
+        </div>
+        <div id="chart" class="chart" role="img" aria-label="Temperature chart"></div>
+        <p class="muted small">The chart explains the timeline. It does not assess product stability. Excluded readings are drawn in the lower lane and never joined to the line; gaps are not interpolated.</p>
+      </section>
+      <section class="panel p-activity" aria-labelledby="auTitle">
+        <div class="panel-head">
+          <h2 id="auTitle">Activity and audit trail</h2>
+          <div class="filters" role="tablist" aria-label="View">
+            <button type="button" class="chip tab active" data-v="narrative" role="tab" aria-selected="true">Narrative</button>
+            <button type="button" class="chip tab" data-v="audit" role="tab" aria-selected="false">Audit trail</button>
+          </div>
+          <div class="filters" id="auditFilters" role="group" aria-label="Filter audit trail" hidden>
+            <button type="button" class="chip active" data-f="all">All</button>
+            <button type="button" class="chip" data-f="tool">Tool calls</button>
+            <button type="button" class="chip" data-f="effect">Effects</button>
+            <button type="button" class="chip" data-f="problem">Blocked / errors</button>
+            <button type="button" class="chip" data-f="model">Planner / model</button>
+          </div>
+        </div>
+        <p id="narrSummary" class="narr-summary"></p>
+        <ol id="narrative" class="narrative" aria-live="off"></ol>
+        <ol id="audit" class="audit" aria-live="off" hidden></ol>
+        <p class="muted small">Append-only, SHA-256 hash-chained. <button type="button" class="linkbtn" id="verifyBtn">Verify chain</button> <span id="verifyOut"></span></p>
+      </section>
+      <section class="panel p-effects" aria-labelledby="fxTitle">
+        <h2 id="fxTitle">Sandbox effects</h2>
+        <h3>Inventory (synthetic lots)</h3>
+        <div class="table-wrap"><table id="lots"><thead><tr><th>Lot</th><th>Unit</th><th>Doses</th><th>State</th></tr></thead><tbody></tbody></table></div>
+        <h3>Incidents</h3><ul id="incidents" class="items"></ul>
+        <h3>Tickets</h3><ul id="tickets" class="items"></ul>
+        <h3>Notices</h3><ul id="notices" class="items"></ul>
+        <h3>Transfer tasks</h3><ul id="transfers" class="items"></ul>
+        <h3>Flags and questions</h3><ul id="flags" class="items"></ul>
+      </section>
+      <details class="panel p-readings collapsible" id="rdPanel">
+        <summary><h2 id="rdTitle">Readings and validation</h2><span class="sum-meta" id="rdMeta">no readings yet</span><span class="sum-toggle" aria-hidden="true"></span></summary>
+        <p class="muted small">Every raw reading as received and how Frigil validated it. Only decision-grade readings feed the chart line and the verdict.</p>
+        <div class="table-wrap"><table id="readings"><thead><tr>
+          <th>#</th><th>Sensor</th><th>Timestamp (raw)</th><th>Raw value</th><th>Normalized °C</th><th>Quality</th><th>Issues</th>
+        </tr></thead><tbody></tbody></table></div>
+      </details>
+    </div>
+    <div class="col-side">
+      <section class="panel p-evidence" aria-labelledby="evTitle">
+        <h2 id="evTitle">Evidence and verdict</h2>
+        <div id="verdict"></div>
+        <ul id="evidence" class="evidence"></ul>
+      </section>
+      <section class="panel p-report" aria-labelledby="rpTitle">
+        <h2 id="rpTitle">Report</h2>
+        <div id="report" class="report"><p class="muted">The report is written at the end of the run from persisted records.</p></div>
+        <p class="row"><a id="exportLink" class="btn" href="#" hidden download>Download run record (JSON)</a>
+          <button id="printBtn" class="btn" type="button" hidden>Printable report</button></p>
+        <h3>Errors and pending</h3>
+        <ul id="errors" class="items"></ul>
+      </section>
+    </div>
+  </div>
+</main>
+<section id="printReport" class="print-only" aria-hidden="true"></section>
+<footer class="foot"><strong>Frigil is an AI agent and can make mistakes.</strong> It works autonomously on a synthetic sandbox to detect, document and escalate; the final decision on use, release or disposal always belongs to a person. Frigil is a research prototype on synthetic data. It never decides viability, release, dispensing, return to stock or disposal. Trap Pack content: "Agentware 2026 Trap Pack, Hackathon Raptors" (CC BY 4.0).</footer>
+<div id="intro" class="intro" hidden>
+  <div class="intro-viewport" aria-hidden="true">
+    <div class="intro-stage" id="introStage">
+      <img class="intro-photo" src="/static/intro-scene.jpg" alt="" width="1672" height="941" decoding="async">
+      <div class="ix-glow ix-screen-glow"></div>
+      <div class="ix-headlayer" id="ixHead">
+        <div class="ix-glow ix-eye ix-eye-a"></div>
+        <div class="ix-glow ix-eye ix-eye-b"></div>
+      </div>
+      <div class="ix-glow ix-kill-glow"></div>
+      <div class="ix-glow ix-led"></div>
+      <div class="ix-screen">
+        <div class="ix-head"><span>FRIGIL · FR-01 · SYN-ALPHA</span><span id="ixClock">22:00</span></div>
+        <div class="ix-status" id="ixStatus">FR-01 · 4.6 °C · in range</div>
+        <svg class="ix-chart" viewBox="0 0 560 210" preserveAspectRatio="none">
+          <rect x="0" y="87.7" width="560" height="86.4" class="ix-band"/>
+          <line x1="0" y1="87.7" x2="560" y2="87.7" class="ix-limit"/><line x1="0" y1="174.1" x2="560" y2="174.1" class="ix-limit"/>
+          <text x="4" y="81" class="ix-axis">7.5 °C</text><text x="4" y="192" class="ix-axis">2.5 °C</text>
+          <polyline id="ixLine" class="ix-line" points=""/>
+          <circle id="ixDot" class="ix-dot" r="5" cx="0" cy="0"/>
+        </svg>
+        <ol class="ix-log" id="ixLog"></ol>
+        <div class="ix-foot">S01 REPLAY · SYNTHETIC DATA · NO REAL SENSORS</div>
+      </div>
+    </div>
+  </div>
+  <div class="ix-toast" id="ixToast" aria-hidden="true" hidden>
+    <span class="ix-toast-dot"></span>
+    <div><strong id="ixToastTitle">Out of range · FR-01</strong><span id="ixToastText">7.9 °C, above 7.5 °C (synthetic)</span></div>
+  </div>
+  <div class="ix-flash"></div>
+  <div class="intro-copy">
+    <p class="intro-kicker">Agentware 2026 · Open Track</p>
+    <h2 class="intro-title">Frigil</h2>
+    <p class="intro-sub">The fridge vigil: an autonomous night watch for vaccine fridges, on a fully synthetic sandbox.</p>
+    <div class="intro-actions">
+      <button id="introStart" class="btn btn-primary btn-lg" type="button">Start night watch</button>
+    </div>
+  </div>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+{
+  "profile_id": "SYN-BETA",
+  "version": "1.0.0",
+  "status": "approved",
+  "synthetic": true,
+  "label": "Synthetic Profile Beta - stricter fictional rules, workflow testing only",
+  "scope": {
+    "jurisdiction": "Synthetica, Southern Isles (fictional)",
+    "facility_type": "community_pharmacy",
+    "supply_type": "private_purchase",
+    "products": ["SYN-VAX-A", "SYN-VAX-B"]
+  },
+  "approval": {
+    "reviewed_by": "Synthetic reviewer (demo identity)",
+    "approved_at": "2026-11-27",
+    "review_due": "2027-05-27",
+    "sources": [
+      {
+        "title": "None - synthetic profile",
+        "note": "Invented values chosen to differ from Alpha so judges can compare decisions. Not clinical guidance."
+      }
+    ]
+  },
+  "timezone": "UTC",
+  "telemetry": {
+    "expected_interval_min": 5,
+    "gap_factor": 2.0,
+    "plausible_min_c": -40.0,
+    "plausible_max_c": 60.0,
+    "stuck_readings": 5
+  },
+  "excursion": {
+    "range_low_c": 3.0,
+    "range_high_c": 7.0,
+    "incident_persistence_min": 10,
+    "cumulative_budget_min": 10,
+    "recovery_min": 20,
+    "freeze_sensitive": true,
+    "quarantine_on_incident": true
+  },
+  "diagnosis": {
+    "min_independent_sources": 2
+  },
+  "actions": {
+    "quarantine_enabled": true,
+    "preventive_quarantine_on_uncertain": true,
+    "transfer_enabled": false,
+    "backup_min_inrange_min": 30
+  },
+  "escalation": {
+    "ticket_queue": "sandbox://tickets/pharmacy-quality",
+    "notice_channel": "sandbox://pager/pharmacist-on-call",
+    "notice_recipients": ["role:pharmacist-on-call-synthetic"],
+    "fallback_channel": null
+  }
+}
