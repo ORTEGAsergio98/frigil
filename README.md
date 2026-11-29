@@ -12,6 +12,8 @@
 [![Data: synthetic only](https://img.shields.io/badge/data-synthetic%20only-orange)](SAFETY.md)
 [![AI agent: gpt-6-luna](https://img.shields.io/badge/AI%20agent-gpt--6--luna-6f42c1)](tests/model-selection/REAL_RUNS.md)
 
+**▶ [Watch the demo video (2:11)](https://youtu.be/aoZxl3k4rpU)**: one unattended AI-agent run, then the kill switch.
+
 > [!IMPORTANT]
 > Everything here is synthetic. There are no real sensors, fridges, products, people or systems: readings come
 > from scripted scenarios, and every action lands in a local SQLite sandbox. Frigil is a hackathon prototype,
@@ -53,7 +55,7 @@ fictional, and both policy profiles are labelled synthetic. Frigil is an AI agen
 | **Usefulness** (25 %) | The overnight cold-chain job: detect an excursion, gather evidence, hold lots in the sandbox, open one ticket, page the on-duty role, request a transfer task and write the report, leaving the product decision to a person. 15 built-in scenarios (numbered S01-S17: S08 and S10 are covered inside S03 and S09) plus three Trap Pack variants cover the cases. The design follows what ten public-health bodies in nine countries and territories said about how excursions are handled ([docs/DOMAIN_RESEARCH.md](docs/DOMAIN_RESEARCH.md)); none of them reviewed or endorsed Frigil. |
 | **Reliability** (20 %) | Repeated real LLM runs behave the same way: S01 three times with identical writes at identical times, TRAP-20 three times with the same outcome ([REAL_RUNS.md, section 5](tests/model-selection/REAL_RUNS.md#5-repeatability-check-s01-and-trap-20-three-runs-each-2026-11-29-1349-1357-utc)); ten more runs started from the console, including a kill switch press and both profiles ([section 6](tests/model-selection/REAL_RUNS.md#6-manual-checks-from-the-console-2026-11-29-1547-1615-utc)). Trap Pack files 19 and 20, the Open Track files, including the first, partly failed run: [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md). Missing, stale and rejected data (S15-S17), edited or broken input files refused with the reason on screen, 85 unit tests and the [honest limits](#honest-limits). |
 | **Engineering** (15 %) | The planner only proposes and a deterministic executor validates and applies (diagram above); tools, permissions and idempotency keys in [AGENT.md](AGENT.md); versioned policy profiles pinned by hash. |
-| **Demo** (10 %) | One unattended S01 run with the AI agent, then the kill switch on S12, both recorded live; the traces of those two runs are in [REAL_RUNS.md, section 7](tests/model-selection/REAL_RUNS.md#7-the-two-runs-in-the-demo-video-2026-11-29-1643-1656-utc). Storyboard: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md). |
+| **Demo** (10 %) | [Demo video](https://youtu.be/aoZxl3k4rpU). One unattended S01 run with the AI agent, then the kill switch on S12, both recorded live; the traces of those two runs are in [REAL_RUNS.md, section 7](tests/model-selection/REAL_RUNS.md#7-the-two-runs-in-the-demo-video-2026-11-29-1643-1656-utc). Storyboard: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md). |
 
 | Safety bonus | Evidence |
 | --- | --- |
