@@ -1,0 +1,3 @@
+# Run traces are evidence: store them byte for byte (no line-ending conversion), so their SHA-256 hashes
+# match the ones quoted in the docs on every platform.
+traces/**/*.jsonl -text
