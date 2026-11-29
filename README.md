@@ -467,7 +467,7 @@ record of the code.
 
 Author: **Sergio Ortega del Pino**, solo entry for Agentware 2026 (Open Track).
 
-Trap Pack inputs in `tests/trap-pack/inputs/`: "Agentware 2026 Trap Pack, Hackathon Raptors", CC BY 4.0.
+Trap Pack inputs in `tests/trap-pack/inputs/`: "Agentware 2026 Trap Pack, Hackathon Raptors", CC BY 4.0, not covered by the MIT licence (see [ATTRIBUTION.md](tests/trap-pack/inputs/ATTRIBUTION.md)).
 The banner (`docs/banner.jpg`) and the intro scene (`src/frigil/web/intro-scene.jpg`) are images by the author. The intro's
 moving parts (the S01 replay on the monitor, the glows and the head motion) and the console artwork are original
 HTML/CSS/SVG made for this project.
