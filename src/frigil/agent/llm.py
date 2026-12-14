@@ -48,6 +48,11 @@ class LLMClient:
         self.settings = settings
         self.timeout_s = timeout_s
 
+    def worst_case_cost(self, prompt_chars: int, max_output_tokens: int) -> float | None:
+        """Upper estimate for one call before it is sent: about 3 characters per input token (English and JSON
+        usually run closer to 4, so this over-estimates) and the full output allowance. None when unpriced."""
+        return self._cost(prompt_chars // 3 + 1, max_output_tokens)
+
     def _cost(self, inp: int, out: int) -> float | None:
         s = self.settings
         if not s.priced:
@@ -79,7 +84,7 @@ class LLMClient:
         """OpenAI-compatible GET /models. Used by `frigil check-llm` to confirm the model id exists."""
         s = self.settings
         headers = ({"x-api-key": s.api_key, "anthropic-version": "2023-06-01"} if s.provider == "anthropic"
-                   else {"authorization": f"Bearer {s.api_key}"})
+                   else ({"authorization": f"Bearer {s.api_key}"} if s.api_key else {}))
         url = s.base_url.rstrip("/") + ("/v1/models" if s.provider == "anthropic" else "/models")
         try:
             async with httpx.AsyncClient(timeout=self.timeout_s) as client:
@@ -131,7 +136,8 @@ class LLMClient:
                 else:
                     r = await client.post(
                         s.base_url.rstrip("/") + "/chat/completions",
-                        headers={"authorization": f"Bearer {s.api_key}", "content-type": "application/json"},
+                        headers={**({"authorization": f"Bearer {s.api_key}"} if s.api_key else {}),
+                                 "content-type": "application/json"},
                         json=self._body({"model": s.model, self._token_limit_field(): max_tokens,
                                          "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}),
                     )

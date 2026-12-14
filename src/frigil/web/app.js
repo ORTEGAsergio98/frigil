@@ -3,8 +3,18 @@
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const api = async (path, opts = {}) => {
-  const r = await fetch(path, { headers: { "content-type": "application/json" }, ...opts });
+// Optional console token (FRIGIL_CONSOLE_TOKEN on the server): asked once, kept only for this browser tab.
+const tokenStore = { get() { try { return sessionStorage.getItem("frigil-token") || ""; } catch (_) { return ""; } },
+                     set(v) { try { sessionStorage.setItem("frigil-token", v); } catch (_) {} } };
+const api = async (path, opts = {}, retried = false) => {
+  const headers = { "content-type": "application/json" };
+  const tok = tokenStore.get();
+  if (tok) headers["x-frigil-token"] = tok;
+  const r = await fetch(path, { ...opts, headers });
+  if (r.status === 401 && !retried) {
+    const entered = window.prompt("This Frigil console requires its access token (FRIGIL_CONSOLE_TOKEN):") || "";
+    if (entered) { tokenStore.set(entered.trim()); return api(path, opts, true); }
+  }
   if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch (_) {} throw new Error(m); }
   return r.json();
 };
@@ -170,7 +180,9 @@ $("rearmBtn").addEventListener("click", async () => {
 });
 $("verifyBtn").addEventListener("click", async () => {
   const v = await api("/api/audit/verify");
-  $("verifyOut").textContent = !v.ok ? `✗ chain broken at #${v.broken_at_seq}` : v.entries ? `✓ chain intact · ${v.entries} entries checked` : "no entries yet";
+  $("verifyOut").textContent = v.broken_at_seq ? `✗ chain broken at #${v.broken_at_seq}`
+    : !v.ok ? `✗ ${(v.anchor_problems || ["anchor check failed"])[0]}`
+    : v.entries ? `✓ chain intact · ${v.entries} entries · ${v.anchors_checked || 0} external anchors match` : "no entries yet";
 });
 document.querySelectorAll("#auditFilters .chip").forEach((c) => c.addEventListener("click", () => {
   document.querySelectorAll("#auditFilters .chip").forEach((x) => x.classList.remove("active"));
@@ -406,6 +418,15 @@ function render(st) {
   renderReport(st.report, r, st.operations);
   renderPrintable(st);
   const ex = $("exportLink"); ex.hidden = false; ex.href = `/api/runs/${r.run_id}/export`;
+  ex.onclick = async (e) => {
+    // With a console token a plain link cannot send the header, so the record is fetched and saved from here.
+    if (!tokenStore.get()) return;
+    e.preventDefault();
+    const data = await api(`/api/runs/${r.run_id}/export`);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a"); a.href = url; a.download = `${r.run_id}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   $("printBtn").hidden = !st.report;
 }
 

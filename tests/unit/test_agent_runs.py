@@ -294,10 +294,12 @@ def test_missing_or_unusable_data_ends_in_human_review_never_no_incident(runner,
 
 
 def test_without_a_window_silence_is_not_called_a_failure_but_no_data_is_never_quiet(runner):
-    # S02 declares no watch window: freshness at close is not assessed and its result is unchanged.
+    # S02 declares no watch window: freshness at close is measured at the last event received, the feed kept
+    # up to the end, so the result is unchanged.
     ctx, result = run(runner, "S02")
     ds = _report(runner, ctx)["detection"]["data_status"]
-    assert result["final_state"] == "observation" and ds["status"] == "ok" and not ds["freshness_at_close_assessed"]
+    assert result["final_state"] == "observation" and ds["status"] == "ok" and ds["freshness_at_close_assessed"]
+    assert ds["freshness_reference"]["basis"] == "last_event_received"
     # S15 without its window: still no evidence at all, so still human review (and no claim about a window).
     sc = load_scenario("S15")
     sc.watch_window = None

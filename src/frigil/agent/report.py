@@ -1,8 +1,9 @@
 """Incident / run report built from persisted sandbox records, not from model prose.
 
 A model may propose a summary. It is kept only if every number in it appears in the factual
-record (a clock time must be a time of day the record holds) and every cited evidence id exists;
-otherwise it is dropped and the reason recorded.
+record (a clock time must be a time of day the record holds), every cited evidence id exists, and it
+makes no judgement reserved for a person (whether stock is safe, usable or should be released or
+discarded); otherwise it is dropped and the reason recorded.
 """
 
 from __future__ import annotations
@@ -22,6 +23,32 @@ _NUMBER = re.compile(r"(?<![A-Za-z0-9-])-?\d+(?:\.\d+)?")
 _CLOCK = re.compile(r"(?<![\d:])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s?(?:Z|UTC))?(?![\d:])")
 # Times of day as the records store them, inside ISO timestamps such as 2026-11-27T23:20:00Z.
 _ISO_TIME = re.compile(r"T(\d{2}):(\d{2}):(\d{2})")
+
+# Judgements Frigil never makes, so a model summary may not make them either: the numbers check cannot see them.
+_VIABILITY_CLAIM = re.compile(
+    r"\b(safe|fine|ok|okay|usable|viable|good|fit)\s+(to|for)\s+(use|administer|administration|dispense|dispensing|patients?)\b"
+    r"|\b(remains?|stays?|is|are|was|were)\s+(still\s+)?(viable|usable|effective|potent|unaffected|uncompromised|compromised|spoiled|spoilt|unusable)\b"
+    r"|\b(no|without)\s+(impact|effect)\s+on\s+(potency|efficacy|quality|the\s+(vaccines?|stock|product))\b"
+    r"|\b(potency|efficacy)\s+(is|was|has\s+been)\s+(not\s+)?(affected|lost|preserved|compromised|reduced)\b",
+    re.I)
+_RESERVED_ACTION = re.compile(
+    r"\b(can|may|could|should|must|need\s+to|needs\s+to|ought\s+to)\s+(now\s+|still\s+|safely\s+)?(be\s+)?"
+    r"(used|use|administered|administer|dispensed|dispense|released|release|returned\s+to\s+stock|discarded|discard|"
+    r"destroyed|destroy|disposed\s+of|dispose\s+of|thrown\s+away)\b", re.I)
+_HUMAN_DECISION = re.compile(r"\b(human|person|pharmacist|responsible|manager|clinician)\b[^.]*\b(decid|decision)|"
+                             r"\b(decid|decision)[^.]*\b(human|person|pharmacist|responsible|manager|clinician)\b", re.I)
+
+
+def reserved_judgements(text: str) -> list[str]:
+    """Sentences that judge product use, release or disposal, which only a person may decide."""
+    found = []
+    for sentence in re.split(r"(?<=[.!?;])\s+", text):
+        if _VIABILITY_CLAIM.search(sentence):
+            found.append(sentence.strip())
+        elif _RESERVED_ACTION.search(sentence) and not _HUMAN_DECISION.search(sentence):
+            found.append(sentence.strip())
+    return found
+
 
 DISCLAIMER = (
     "SIMULATION. Synthetic sandbox data only. This report documents what Frigil observed and did; it is not a "
@@ -53,6 +80,11 @@ def _validate_summary(summary: str | None, evidence_ids: list[str], factual: dic
     rest = _CLOCK.sub(_check_clock, text)
     unsupported += [n for n in _NUMBER.findall(rest) if float(n) not in fact_numbers]
     bad_ids = [e for e in evidence_ids if e not in known_ids]
+    reserved = reserved_judgements(text)
+    if reserved:
+        return {"accepted": False, "text": None,
+                "rejection_reason": "makes a judgement reserved for a person (product use, release or disposal): "
+                                    + " | ".join(r[:120] for r in reserved[:3])}
     if unsupported or bad_ids:
         return {"accepted": False, "text": None,
                 "rejection_reason": f"unsupported numbers {unsupported[:5]} / unknown evidence ids {bad_ids[:5]}"}

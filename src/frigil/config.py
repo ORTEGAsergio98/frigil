@@ -71,8 +71,16 @@ class LLMSettings:
     reasoning_effort: str = ""
     tier: str = "unknown"  # informational label written to the run record: free | paid | unknown
     @property
+    def local(self) -> bool:
+        """An OpenAI-compatible server on this machine (Ollama, llama.cpp, vLLM...): no key, no bill."""
+        from urllib.parse import urlparse
+
+        host = (urlparse(self.base_url).hostname or "").lower()
+        return self.provider == "openai_compatible" and host in ("localhost", "127.0.0.1", "::1")
+
+    @property
     def configured(self) -> bool:
-        return bool(self.provider and self.model and self.api_key)
+        return bool(self.provider and self.model and (self.api_key or self.local))
 
     @property
     def priced(self) -> bool:
@@ -90,9 +98,10 @@ class Settings:
     llm: LLMSettings
     host: str
     port: int
+    console_token: str = field(default="", repr=False)
 
     def secret_values(self) -> list[str]:
-        return [v for v in (self.llm.api_key,) if v]
+        return [v for v in (self.llm.api_key, self.console_token) if v]
 
 
 def load_settings(env_file: Path | None = None) -> Settings:
@@ -133,4 +142,5 @@ def load_settings(env_file: Path | None = None) -> Settings:
         ),
         host=os.environ.get("FRIGIL_HOST", "127.0.0.1"),
         port=_int("FRIGIL_PORT", 8765),
+        console_token=os.environ.get("FRIGIL_CONSOLE_TOKEN", "").strip(),
     )

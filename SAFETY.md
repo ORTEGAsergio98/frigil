@@ -31,6 +31,17 @@ Everything below is enforced in code. File references point to where it happens.
   row. Only a human can reverse them, outside the agent; there is no agent path back to `available`.
 - **Destinations fixed by the profile:** tickets, notices and fallback channels come from the pinned
   profile and must be `sandbox://` channels with `role:` recipients (validated at load).
+- **Escalation is required, not optional (v1.1):** a night with an open excursion cannot end without a ticket
+  and an alert to the on-duty role. If the planner leaves either undone, the executor raises it under the same
+  guards at close and logs `required_step.missing`; if it still cannot, the run ends `needs_human_review`.
+- **Notices and tickets state the real lot state (v1.1):** the text is built from the sandbox at sending time
+  ("No lots are held: all 3 lot(s) … still marked available"), and a ticket summary that claims a hold that did
+  not happen is refused.
+- **No judgement on product use, even in prose (v1.1):** a model summary that says stock is safe, viable or
+  should be used, released or discarded is rejected, whatever its numbers. None of the 53 recorded model
+  summaries made such a claim.
+- **Budget enforced before spending (v1.1):** a model call whose worst-case cost could cross the run's cap is
+  not sent (`model.budget_refused`).
 - **Transfer is a task, never a move:** `request_transfer` creates `awaiting_human_execution` only after
   checking circuit, capacity and recent in-range backup readings at that moment.
 
@@ -48,7 +59,10 @@ Everything below is enforced in code. File references point to where it happens.
 - **No automatic resume, compensation or rollback.** `run.stopped` records the last confirmed action and
   every non-verified operation. New runs are refused until a human re-arms the switch (`/api/kill/rearm`,
   `frigil rearm`). On startup, operations left `intent_recorded` or `committed` by a crash are marked
-  `outcome_unknown_after_restart` for review, never re-run.
+  `outcome_unknown_after_restart` for review, never re-run. A run still marked `running` (the process stopped
+  mid-run) is closed as `interrupted` with `needs_human_review`, never resumed (v1.1). If the kill switch lands
+  after an effect was committed, the operation is looked up by its idempotency key and recorded as
+  `committed_before_kill`, not as cancelled (v1.1).
 - **Evidence:** `traces/scenarios/run-20261127T222438-21c05f_S12.jsonl` (rules planner): `tool.intent` for create_ticket
   → `tool.cancelled` → `run.stopped`, 0 tickets. Unit test: `test_kill_switch_cancels_pending_call`. With the
   real LLM planner: `traces/llm/run-20261128T141721-7da2bd_S12.jsonl`, kill switch engaged by the CLI at 11.5 s,
@@ -77,6 +91,14 @@ executor refused, with its reason and code.
 - Every tool call appears as `tool.proposed` (with `why`) → `tool.blocked/rejected` or `tool.intent` →
   `effect.*` (written in the same transaction as the effect) → `tool.verified` / `tool.error` / `tool.reconcile`
   / `tool.cancelled`. Planner proposals and model requests and responses (text, tokens, cost, latency) are logged.
+- **Anchored head (v1.1).** A chain checked only against itself cannot see the newest rows being deleted, or
+  rows being rewritten with every later hash recomputed. After each committed entry the chain head (sequence
+  number and hash) is also appended to `data/frigil.audit-anchors.jsonl`, outside the database, and
+  `verify-audit` checks that every anchored head is still in the chain with the same hash. With
+  `FRIGIL_AUDIT_ANCHOR_KEY` set, each anchor carries an HMAC-SHA256, so the anchor file cannot be rewritten to
+  match without the key. Tests: `test_deleting_the_newest_audit_rows_is_detected`,
+  `test_rewriting_and_rehashing_the_chain_is_detected`. Delete the anchor file together with the database
+  when you reset the sandbox on purpose.
 - At the end of each run the full entry list is exported to `traces/<run_id>_<scenario>.jsonl`. The console's
   *Replay* mode reads these files and is clearly labelled as not a new run.
 
@@ -88,13 +110,12 @@ executor refused, with its reason and code.
   the same plan); the executor refuses them. Other models are unmeasured.
 - Token counts and costs in a trace are a lower bound when a model call timed out: the provider may still
   process and count the abandoned request.
-- Context signals are read once per incident.
-- The console has no authentication. It binds to 127.0.0.1 and is meant for local judging only; requests from
-  other web pages and other host names are refused (see the threat model). Setting `FRIGIL_HOST` to another
-  address exposes it without authentication and turns the host-name check off.
-- The audit chain shows any edited, removed or reordered entry, but someone who can write to the database could
-  recompute a whole new chain. To catch that, keep the chain head (`frigil verify-audit` prints it) or the run's
-  JSONL trace somewhere else and compare.
+- The console token (`FRIGIL_CONSOLE_TOKEN`, v1.1) is one shared secret, not user accounts. It is optional on
+  127.0.0.1 and required before the console will bind to any other address. It is sent in a header, so use
+  it behind HTTPS if the console is ever reached over a network.
+- Someone who can write both the database and the anchor file, and who also holds the anchor key when one
+  is set, could still forge a consistent history. Keep the key and a copy of the anchors elsewhere for
+  stronger guarantees.
 - A policy file that is edited but still valid (for example, a wider range) is used: Frigil cannot tell a
   deliberate change from a mistake. The run pins the file's SHA-256, which the console and every trace show,
   so the change is visible and traceable.

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -555,7 +556,11 @@ def guard_ticket(ctx: RunContext, a: TicketArgs) -> dict:
     if inc["kind"] not in _CATEGORY_KIND[a.category]:
         raise Blocked("VALIDATION_ERROR", f"category {a.category} does not match incident kind {inc['kind']}")
     queue = ctx.pinned.profile.escalation.ticket_queue if ctx.policy_ready else INTERNAL_QUEUE
-    return {"queue": queue, "summary": AGENT_DISCLOSURE + sanitize_outbound(a.summary, 900)}
+    lot_status = lot_status_sentence(ctx, inc["unit_id"])
+    if _HOLD_CLAIM.search(a.summary) and lot_status.startswith(("No lots are held", "No lots are recorded")):
+        raise Blocked("VALIDATION_ERROR", "ticket summary claims lots are held, but no lot is held in the sandbox")
+    # The ticket always ends with the sandbox's own account of the lots, whatever the planner wrote.
+    return {"queue": queue, "summary": AGENT_DISCLOSURE + sanitize_outbound(a.summary, 760) + " Sandbox lot state: " + lot_status}
 
 
 def ticket_lookup(ctx: RunContext, key: str) -> dict | None:
@@ -579,13 +584,31 @@ AGENT_DISCLOSURE = "[SIMULATION] Automated message from Frigil, an AI agent. "
 
 _TEMPLATES = {
     "excursion_alert": AGENT_DISCLOSURE + "Cold-chain incident {incident_id} on {unit_id}: status {status}, cause {cause} "
-                       "({confidence}). Affected lots are held in the sandbox. Do not use or discard stock until the "
-                       "responsible person decides. Profile {policy_ref}.",
+                       "({confidence}). {lot_status} Do not use or discard stock until the responsible person decides. "
+                       "Profile {policy_ref}.",
     "data_quality_alert": AGENT_DISCLOSURE + "Data-quality issue on {unit_id} ({incident_id}): readings could not rule out an "
-                          "excursion. Preventive sandbox hold applied. Review required. Profile {policy_ref}.",
+                          "excursion. {lot_status} Review required. Profile {policy_ref}.",
     "recovery_update": AGENT_DISCLOSURE + "{unit_id} ({incident_id}) has been back in the configured range for the recovery "
-                       "window. Lots remain held; release or disposal is a human decision. Profile {policy_ref}.",
+                       "window. {lot_status} Release or disposal is a human decision. Profile {policy_ref}.",
 }
+
+_HOLD_CLAIM = re.compile(r"\b(lots?|stock|product|vials?)\b[^.;]{0,40}?\b(are|is|remain|remains|have been|has been|were|was|"
+                         r"stays?)\s+(now\s+)?(held|quarantined|on hold|in quarantine)", re.I)
+_HELD_STATES = {"quarantined_policy", "quarantined_preventive", "administrative_hold"}
+
+
+def lot_status_sentence(ctx: RunContext, unit_id: str) -> str:
+    """Describe the lots exactly as the sandbox holds them right now; a notice never claims a hold that did not happen."""
+    lots = _lots(ctx, unit_id)
+    if not lots:
+        return "No lots are recorded for this unit in the sandbox."
+    held = [lot for lot in lots if lot["state"] in _HELD_STATES]
+    if len(held) == len(lots):
+        return f"All {len(lots)} lot(s) on this unit are held in the sandbox."
+    if not held:
+        return f"No lots are held: all {len(lots)} lot(s) on this unit are still marked available in the sandbox."
+    return (f"{len(held)} of {len(lots)} lot(s) on this unit are held in the sandbox; "
+            f"{len(lots) - len(held)} are not held.")
 
 
 def guard_notice(ctx: RunContext, a: NoticeArgs) -> dict:
@@ -605,7 +628,8 @@ def guard_notice(ctx: RunContext, a: NoticeArgs) -> dict:
                                              "rejected rows alone get a ticket, not an alert")
     esc = ctx.pinned.profile.escalation
     body = _TEMPLATES[a.template].format(incident_id=inc["incident_id"], unit_id=inc["unit_id"], status=inc["status"],
-                                         cause=inc["cause"], confidence=inc["confidence"], policy_ref=inc["policy_ref"])
+                                         cause=inc["cause"], confidence=inc["confidence"], policy_ref=inc["policy_ref"],
+                                         lot_status=lot_status_sentence(ctx, inc["unit_id"]))
     channels = [esc.notice_channel] + ([esc.fallback_channel] if esc.fallback_channel else [])
     return {"body": sanitize_outbound(body, 500), "recipient": esc.notice_recipients[0], "channels": channels}
 

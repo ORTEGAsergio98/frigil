@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import uuid
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from frigil.agent.run_context import RunContext, RunStopped
 from frigil.config import Settings
 from frigil.domain.policy import PolicyRegistry
 from frigil.domain.untrusted import screen_text
+from frigil.agent.tools import _visible
 from frigil.sandbox.audit import AuditLog, utc_now
 from frigil.sandbox.control import KillSwitch
 from frigil.sandbox.db import Database
@@ -145,6 +147,7 @@ class AgentRunner:
             for event in ctx.scenario.events:
                 ctx.check_alive()
                 trigger = self._ingest(ctx, event)
+                await self._refresh_context(ctx, executor)
                 ctx.step = "watch:evaluate"
                 await executor.execute(ctx, "evaluate_excursion", {"unit_id": ctx.primary_unit}, actor="monitor",
                                        why="new trigger: re-evaluate decision-grade readings")
@@ -163,11 +166,13 @@ class AgentRunner:
                 ctx.check_alive()
                 if window[1] > (ctx.now or ""):
                     ctx.now = window[1]
+                await self._refresh_context(ctx, executor)
                 ctx.log("system", "watch.window_closed", {"window_start": window[0], "window_end": window[1],
                                                           "readings_received": len([e for e in ctx.scenario.events if e.kind == "reading"])})
                 await executor.execute(ctx, "evaluate_excursion", {"unit_id": ctx.primary_unit}, actor="monitor",
                                        why="end of watch window: re-check data freshness")
             await self._decide(ctx, executor, planner, {"kind": "end_of_watch_window"})
+            await self._enforce_required_escalation(ctx, executor)
             summary, ids = await planner.final_summary(ctx, build_observation(ctx, None))
             final_state, reason = self._final_state(ctx)
             report = await executor.execute(ctx, "write_report", {"incident_id": self._main_incident(ctx),
@@ -272,6 +277,52 @@ class AgentRunner:
                 return s, f"highest incident status: {s}"
         return "no_incident", "readings stayed within the profile range; nothing to escalate"
 
+    def _missing_escalation(self, ctx: RunContext) -> list[tuple[str, dict]]:
+        """Policy-required escalation still missing for an open excursion: the ticket and the on-duty alert."""
+        if not ctx.policy_ready:
+            return []
+        inc = self.db.query_one("SELECT incident_id, status FROM incidents WHERE run_id=? AND kind='excursion'", (ctx.run_id,))
+        if not inc or inc["status"] == "observation":
+            return []
+        iid = inc["incident_id"]
+        missing: list[tuple[str, dict]] = []
+        if not self.db.query_one("SELECT 1 FROM tickets WHERE run_id=? AND incident_id=?", (ctx.run_id, iid)):
+            verdict = (ctx.verdicts.get(ctx.primary_unit) or {}).get("verdict")
+            missing.append(("create_ticket", {
+                "incident_id": iid, "category": "cold_chain_excursion",
+                "priority": "P1" if verdict == "quarantine_required" else "P2",
+                "summary": "Cold-chain excursion incident required escalation that the planner did not raise; "
+                           "opened by the executor because the profile requires a ticket. Decision on use/disposal is human."}))
+        if not self.db.query_one("SELECT 1 FROM notices WHERE run_id=? AND incident_id=? AND template='excursion_alert'",
+                                 (ctx.run_id, iid)):
+            missing.append(("send_notice", {"incident_id": iid, "template": "excursion_alert"}))
+        return missing
+
+    async def _refresh_context(self, ctx: RunContext, executor: Executor) -> None:
+        """A door, power or controller signal read earlier may have new entries by now (for example a controller
+        message logged after the first read). Re-read it so the diagnosis never rests on a stale snapshot."""
+        keys = {"door": ("open_intervals", "from"), "power": ("outages", "from"), "equipment": ("events", "ts")}
+        for signal, (field_name, ts_key) in keys.items():
+            seen = ctx.context_read.get(signal)
+            source = (ctx.scenario.context or {}).get(signal)
+            if seen is None or not source:
+                continue
+            visible = _visible(source.get(field_name, []), ts_key, ctx.now)
+            if len(visible) != len(seen.get(field_name, [])):
+                ctx.log("system", "context.changed_since_read", {"signal": signal, "entries_before": len(seen.get(field_name, [])),
+                                                                 "entries_now": len(visible)})
+                await executor.execute(ctx, "read_context", {"unit_id": ctx.primary_unit, "signal": signal},
+                                       actor="monitor", why=f"{signal} has new entries since it was last read")
+
+    async def _enforce_required_escalation(self, ctx: RunContext, executor: Executor) -> None:
+        """A night with an open excursion cannot end without a ticket and an alert to the on-duty role.
+        If the planner left either undone, the executor performs it under the same guards, and logs that it did."""
+        for tool, args in self._missing_escalation(ctx):
+            ctx.check_alive()
+            ctx.log("system", "required_step.missing", {"tool": tool, "incident_id": args["incident_id"],
+                                                        "note": "policy-required escalation not proposed by the planner"})
+            await executor.execute(ctx, tool, args, actor="monitor", why="policy-required escalation missing at close")
+
     def _planner_gap(self, ctx: RunContext, incidents: list[dict]) -> str | None:
         """Cross-check the planner's work against the deterministic evaluation. Nothing is executed here:
         if the planner left a policy-required step undone, the run must not end looking resolved."""
@@ -286,6 +337,9 @@ class AgentRunner:
                                  (ctx.run_id, ctx.primary_unit))
             if free:
                 return f"policy requires quarantine but lots {[l['lot_id'] for l in free]} were not quarantined"
+        still_missing = [t for t, _ in self._missing_escalation(ctx)]
+        if still_missing:
+            return f"open excursion without required escalation ({', '.join(still_missing)})"
         findings = sum(len(n["screening"]["findings"]) for n in ctx.notes)
         if findings and "security_review" not in kinds:
             return "untrusted input had findings but no security review was opened"
@@ -319,7 +373,8 @@ class AgentRunner:
             if (run["planner"] or "").startswith("llm"):
                 directory = directory / "llm"  # real hosted-model runs are kept apart from rules runs
         directory.mkdir(parents=True, exist_ok=True)
-        path = directory / f"{run_id}_{run['scenario_id']}.jsonl"
+        safe_sid = re.sub(r"[^A-Za-z0-9._-]+", "-", str(run["scenario_id"]))[:80]  # valid on Windows too
+        path = directory / f"{run_id}_{safe_sid}.jsonl"
         with path.open("w", encoding="utf-8") as fh:
             fh.write(json.dumps({"record": "run", **redact_obj(run)}, default=str) + "\n")
             for e in self.audit.entries(run_id):

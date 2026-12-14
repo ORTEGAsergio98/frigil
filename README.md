@@ -14,6 +14,9 @@
 
 **▶ [Watch the demo video (2:11)](https://youtu.be/aoZxl3k4rpU)**: one unattended AI-agent run, then the kill switch.
 
+**Agentware 2026: finalist, ranked #41 of 519 (score 86.18).** Version 1.1 answers the judges' written feedback
+point by point; see [CHANGELOG.md](CHANGELOG.md). The submitted version is tagged `v1.0.0`.
+
 > [!IMPORTANT]
 > Everything here is synthetic. There are no real sensors, fridges, products, people or systems: readings come
 > from scripted scenarios, and every action lands in a local SQLite sandbox. Frigil is a hackathon prototype,
@@ -53,7 +56,7 @@ fictional, and both policy profiles are labelled synthetic. Frigil is an AI agen
 | --- | --- |
 | **Autonomy** (30 %) | The AI agent is the LLM planner (`gpt-6-luna`): it runs a whole synthetic night from the first reading to the report with no approval step in the loop, and the executor refuses what the policy does not allow. Start with [one real run, step by step](docs/LLM_RUN_WALKTHROUGH.md), or replay it in the console with no key (step 2 below); every real model run, with its cost, is in [tests/model-selection/REAL_RUNS.md](tests/model-selection/REAL_RUNS.md) and `traces/llm/`. The rules planner reproduces the same job with no key, as a baseline. |
 | **Usefulness** (25 %) | The overnight cold-chain job: detect an excursion, gather evidence, hold lots in the sandbox, open one ticket, page the on-duty role, request a transfer task and write the report, leaving the product decision to a person. 15 built-in scenarios (numbered S01-S17: S08 and S10 are covered inside S03 and S09) plus three Trap Pack variants cover the cases. The design follows what ten public-health bodies in nine countries and territories said about how excursions are handled ([docs/DOMAIN_RESEARCH.md](docs/DOMAIN_RESEARCH.md)); none of them reviewed or endorsed Frigil. |
-| **Reliability** (20 %) | Repeated real LLM runs behave the same way: S01 three times with identical writes at identical times, TRAP-20 three times with the same outcome ([REAL_RUNS.md, section 5](tests/model-selection/REAL_RUNS.md#5-repeatability-check-s01-and-trap-20-three-runs-each-2026-11-29-1349-1357-utc)); ten more runs started from the console, including a kill switch press and both profiles ([section 6](tests/model-selection/REAL_RUNS.md#6-manual-checks-from-the-console-2026-11-29-1547-1615-utc)). Trap Pack files 19 and 20, the Open Track files, including the first, partly failed run: [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md). Missing, stale and rejected data (S15-S17), edited or broken input files refused with the reason on screen, 85 unit tests and the [honest limits](#honest-limits). |
+| **Reliability** (20 %) | Repeated real LLM runs behave the same way: S01 three times with identical writes at identical times, TRAP-20 three times with the same outcome ([REAL_RUNS.md, section 5](tests/model-selection/REAL_RUNS.md#5-repeatability-check-s01-and-trap-20-three-runs-each-2026-11-29-1349-1357-utc)); ten more runs started from the console, including a kill switch press and both profiles ([section 6](tests/model-selection/REAL_RUNS.md#6-manual-checks-from-the-console-2026-11-29-1547-1615-utc)). Trap Pack files 19 and 20, the Open Track files, including the first, partly failed run: [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md). Missing, stale and rejected data (S15-S17), edited or broken input files refused with the reason on screen, 108 unit tests and the [honest limits](#honest-limits). |
 | **Engineering** (15 %) | The planner only proposes and a deterministic executor validates and applies (diagram above); tools, permissions and idempotency keys in [AGENT.md](AGENT.md); versioned policy profiles pinned by hash. |
 | **Demo** (10 %) | [Demo video](https://youtu.be/aoZxl3k4rpU). One unattended S01 run with the AI agent, then the kill switch on S12, both recorded live; the traces of those two runs are in [REAL_RUNS.md, section 7](tests/model-selection/REAL_RUNS.md#7-the-two-runs-in-the-demo-video-2026-11-29-1643-1656-utc). Storyboard: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md). |
 
@@ -62,7 +65,7 @@ fictional, and both policy profiles are labelled synthetic. Frigil is an AI agen
 | **Guardrails** | Enforced in the executor, not in the prompt: schema, policy, state, limits, idempotency; no tool can release, discard or dispense stock. [SAFETY.md](SAFETY.md#guardrails-destructive-and-irreversible-actions) |
 | **Live monitoring** | The console: status, phase bar, chart, verdict, plain-language narrative, alerts and report while the run happens (screenshots below). [SAFETY.md](SAFETY.md#live-monitoring) |
 | **Kill switch** | One button (or `POST /api/kill`) stops every run mid-call; pending calls are cancelled, not finished; a person must re-arm. S12 trace in `traces/scenarios/`. [SAFETY.md](SAFETY.md#kill-switch) |
-| **Audit trail** | Append-only SHA-256 hash chain, *Verify chain* in the console, `frigil verify-audit`, and one JSONL trace per run. [SAFETY.md](SAFETY.md#audit-trail) |
+| **Audit trail** | Append-only SHA-256 hash chain whose head is also anchored in a file outside the database (optionally HMAC-signed), *Verify chain* in the console, `frigil verify-audit`, and one JSONL trace per run. [SAFETY.md](SAFETY.md#audit-trail) |
 
 ## Run it (about 5 minutes)
 
@@ -156,8 +159,10 @@ frigil run S01                      # one live run, prints the final state (trac
 frigil run S12 --kill-after 11.5    # engages the kill switch mid-run
 frigil rearm                        # human re-arm of the kill switch
 frigil suite                        # every built-in scenario, fast
-frigil verify-audit                 # recompute the SHA-256 audit chain
-python -m pytest                    # 85 tests, no key needed
+frigil run-csv examples/logger-export.example.csv --mapping examples/logger-mapping.example.json
+                                    # the same watch over a temperature logger's CSV export (see below)
+frigil verify-audit                 # recompute the SHA-256 audit chain and check it against its anchors
+python -m pytest                    # 108 tests, no key needed
 ```
 
 ## Planners and what a run costs
@@ -277,9 +282,10 @@ faults. The `expected` block of each scenario is used by tests only and is never
   neighbouring unit, the backup unit's readings and prior episodes (any of them may be absent);
 - a default profile id, and optionally a watch window (start and end) used to check data freshness at close.
 
-Anything else needs an adapter that converts it into this model without inventing values. Two exist, for
-Agentware Trap Pack files 19 (meeting transcript, used as a note on an otherwise normal night) and 20 (sensor
-CSV with that exact header); see `src/frigil/scenarios/trap_pack.py`. There is no connection to real sensors,
+Anything else needs an adapter that converts it into this model without inventing values. Three exist: Agentware
+Trap Pack files 19 (meeting transcript, used as a note on an otherwise normal night) and 20 (sensor CSV with that
+exact header), see `src/frigil/scenarios/trap_pack.py`; and, since v1.1, any temperature logger's CSV export
+described by a column mapping, see [Your own logger export](#your-own-logger-export-v11). There is no live connection to real sensors,
 controllers, ticketing or paging systems, and no file upload in the console. Adding a scenario means writing it
 in `catalog.py` and registering it in `BUILTIN`; it then appears in the console, in `frigil suite` and in the
 scenario tests.
@@ -307,6 +313,22 @@ scenario tests.
 
 Rules-planner results: [tests/scenarios/RESULTS.md](tests/scenarios/RESULTS.md). LLM results:
 [tests/model-selection/REAL_RUNS.md](tests/model-selection/REAL_RUNS.md). Traces: [traces/](traces/).
+
+### Your own logger export (v1.1)
+
+Most digital data loggers can export a CSV of time-stamped temperatures, but each vendor names the columns
+differently. Describe your export once in a small JSON mapping and run the same watch over it:
+
+```bash
+frigil run-csv my-export.csv --mapping my-mapping.json --profile SYN-ALPHA --unit FR-01
+```
+
+[examples/logger-mapping.example.json](examples/logger-mapping.example.json) shows every field: delimiter, the
+timestamp column(s) and format, the logger's UTC offset, the temperature column, °C or °F, and the probe id.
+[examples/logger-export.example.csv](examples/logger-export.example.csv) is a synthetic export in that layout
+(one 30-minute excursion). Each row becomes one reading; the validator decides what is usable; a timestamp with
+no timezone is accepted only if the mapping declares the offset. The export lists no inventory, so no lots are
+held and the notices say so.
 
 ## Project structure
 
@@ -342,6 +364,7 @@ Frigil/
 │   ├── scenarios/              # Synthetic inputs
 │   │   ├── catalog.py          # 15 built-in scenarios, S01-S17 (all fictional)
 │   │   ├── trap_pack.py        # Trap Pack files 19 and 20, with input checks
+│   │   ├── logger_csv.py       # A temperature logger's CSV export, through a column mapping (v1.1)
 │   │   ├── model.py            # Scenario data model
 │   │   └── __init__.py         # Lookup; a broken file hides only its scenario
 │   │
@@ -355,6 +378,7 @@ Frigil/
 │   ├── config.py               # Settings from environment variables or a local .env
 │   └── security.py             # Secret redaction and outbound-text sanitisation
 │
+├── examples/                   # Synthetic logger export and its column mapping, for frigil run-csv
 ├── policies/                   # Synthetic policy profiles (fictional jurisdictions)
 │   ├── syn-alpha.v1.json       # SYN-ALPHA: 2.5-7.5 °C, preventive quarantine allowed
 │   └── syn-beta.v1.json        # SYN-BETA: stricter, 3-7 °C, no transfer
@@ -397,6 +421,7 @@ Frigil/
 │   ├── DEMO_SCRIPT.md          # Storyboard for the three-minute video
 │   └── DOMAIN_RESEARCH.md      # Public-health answers and design impact
 │
+├── CHANGELOG.md                # v1.1: what changed after the judges' feedback
 ├── AGENT.md                    # Architecture, models, tools and permissions
 ├── SAFETY.md                   # Guardrails, kill switch, monitoring, audit
 ├── .env.example                # Configuration template (no real keys)
@@ -423,12 +448,11 @@ audit: [SAFETY.md](SAFETY.md).
 - **Costs in traces are a lower bound when calls time out.** A request Frigil abandons after its timeout can
   still be processed and counted by the provider; the provider's usage page is the reference.
 - **Missing data.** Frigil never ends `no_incident` without decision-grade readings: no readings, readings that
-  stopped (stale at the end of the watch window) and readings that were all rejected each end in
-  `needs_human_review` with their own reason, and the report's `data_status` says which. Freshness at the end of
-  the night is only checked when a scenario declares a watch window and the profile declares a cadence; today
-  only S15-S17 declare a window, so for the other scenarios a feed that falls silent after the last event is not
-  detected at close (gaps between readings still are). Without a profile there is no cadence, so staleness is
-  never asserted.
+  stopped (stale at close) and readings that were all rejected each end in `needs_human_review` with their own
+  reason, and the report's `data_status` says which. Freshness at close is measured at the end of the declared
+  watch window, or, without one, at the last event the run received (v1.1). A feed that falls silent while
+  nothing else arrives is only seen as stale when a watch window declares when the night ends. Without a
+  profile there is no cadence, so staleness is never asserted.
 - Only Trap Pack files 19 and 20 are run as scenarios. Files 01-18 target email, web, finance and
   code-review agents, input formats Frigil does not process.
 - Without an approved profile, Frigil opens a case (hold, ticket, `pending_local_policy`) only on an alarm or
@@ -440,12 +464,21 @@ audit: [SAFETY.md](SAFETY.md).
 - The kill switch cancels work in this server process. A second server process on the same database would
   see the persisted switch before its next model or tool call, but its in-flight calls are not cancelled
   from the outside.
-- Context signals are read once per incident; a controller message that appears later is not re-read.
+- Door, power and controller signals are re-read when they gain entries during the run (v1.1); the neighbour
+  unit and history are read once.
 - A replay rebuilds the console from the trace, which holds the audit trail but not the database: it shows
   the report's id and hash, not its full text, and only the lots whose state changed.
 - One fridge plus one backup per scenario; no real sensors, no PDF export (the printable report uses the
-  browser), no authentication on the local console. It binds to 127.0.0.1, refuses actions sent from other web
-  pages or addressed to other host names, and cannot be framed by another site; see [SAFETY.md](SAFETY.md).
+  browser). The console binds to 127.0.0.1, refuses actions sent from other web pages or addressed to other host
+  names, and cannot be framed by another site. An access token (`FRIGIL_CONSOLE_TOKEN`) is optional on
+  127.0.0.1 and required to bind anywhere else (v1.1); see [SAFETY.md](SAFETY.md).
+- **Real data, so far only by file.** `frigil run-csv` reads a temperature logger's CSV export through a small
+  column mapping (v1.1). It is tested on a synthetic export in a common layout, not on a real logger, and it
+  carries no inventory, so no lot is held. There is no live feed (MQTT or similar) and no real ticketing or
+  paging integration yet.
+- **Local models are configurable, not measured.** Any OpenAI-compatible server on localhost (for example
+  Ollama) can be used with no key (v1.1). No local model has been run against Frigil's scenarios, so how well
+  one follows the plan format is unknown; the executor applies the same checks either way.
 
 ## Timeline of recorded runs
 

@@ -1,0 +1,13 @@
+{
+  "_comment": "Describes one logger's CSV export for Frigil. Synthetic example; adapt the column names to your logger.",
+  "delimiter": ";",
+  "timestamp": [
+    "Date",
+    "Time"
+  ],
+  "timestamp_format": "%d/%m/%Y %H:%M:%S",
+  "utc_offset": "+01:00",
+  "temperature": "Temperature (°C)",
+  "temp_unit": "C",
+  "sensor_id_column": "Probe"
+}

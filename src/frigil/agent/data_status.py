@@ -9,9 +9,11 @@ report the next morning:
                     window the newest one is older than the profile's freshness limit
                     (``telemetry.expected_interval_min x telemetry.gap_factor``).
 
-Freshness at close is assessed **only** when the scenario declares a watch window *and* an approved profile
-declares the expected cadence. Without both, silence after the last event is not treated as a failure; the
-report says that freshness at close was not assessed. Nothing here interpolates or invents a reading.
+Freshness at close needs an approved profile that declares the expected cadence. It is measured at the end of
+the scenario's declared watch window when there is one; without a window it is measured at the time of the last
+event the run received (reading, alarm or note), so a feed that went silent while other events kept arriving is
+still seen as stale. Without a cadence the report says freshness at close was not assessed. Nothing here
+interpolates or invents a reading.
 """
 
 from __future__ import annotations
@@ -43,7 +45,7 @@ def assess(ctx: RunContext) -> dict[str, Any]:
         "decision_grade_readings": len(grade),
         "watch_window": {"start": window[0], "end": window[1]} if window else None,
         "freshness_limit_min": threshold,
-        "freshness_at_close_assessed": bool(window and threshold),
+        "freshness_at_close_assessed": bool(threshold),
         "last_decision_grade_reading": max((r["ts"] for r in grade), default=None),
     }
     if total == 0:
@@ -54,13 +56,19 @@ def assess(ctx: RunContext) -> dict[str, Any]:
         return {**out, "status": "all_rejected",
                 "detail": f"all {total} readings were rejected by validation; no decision-grade value exists"}
     if out["freshness_at_close_assessed"]:
-        last, close = _dt(out["last_decision_grade_reading"]), _dt(window[1])
+        if window:
+            close_at, close_label = window[1], "the end of the watch window"
+        else:
+            ev = ctx.db.query_one("SELECT MAX(sim_time) AS t FROM events WHERE run_id=?", (ctx.run_id,))
+            close_at, close_label = (ev["t"] if ev and ev["t"] else out["last_decision_grade_reading"]), "the last event received"
+        out["freshness_reference"] = {"at": close_at, "basis": "watch_window_end" if window else "last_event_received"}
+        last, close = _dt(out["last_decision_grade_reading"]), _dt(close_at)
         minutes = round((close - last).total_seconds() / 60, 1)
         out["minutes_without_decision_grade_at_close"] = minutes
         if minutes > threshold:
             return {**out, "status": "stale",
-                    "detail": (f"data stale at the end of the watch window: last decision-grade reading at "
-                               f"{out['last_decision_grade_reading']}, {minutes:g} min before {window[1]} "
+                    "detail": (f"data stale at {close_label}: last decision-grade reading at "
+                               f"{out['last_decision_grade_reading']}, {minutes:g} min before {close_at} "
                                f"(freshness limit {threshold:g} min)")}
-    note = "" if out["freshness_at_close_assessed"] else " (freshness at close not assessed: no watch window or no cadence declared)"
+    note = "" if out["freshness_at_close_assessed"] else " (freshness at close not assessed: no approved cadence)"
     return {**out, "status": "ok", "detail": f"{len(grade)} decision-grade readings{note}"}

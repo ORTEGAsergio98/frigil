@@ -160,9 +160,21 @@ class Executor:
                         result = found
                         break
         except asyncio.CancelledError:
-            self._op_update(ctx, op_id, "cancelled_before_commit", attempt)
-            ctx.log("executor", "tool.cancelled", {"tool": spec.name, "op_id": op_id, "attempt": attempt,
-                                                   "note": "pending call cancelled by kill switch; no commit happened"})
+            # Never assume: look the effect up by its idempotency key. The commit is one synchronous SQLite
+            # transaction (BEGIN IMMEDIATE, kill switch re-checked inside it), so it either landed whole or not at all.
+            found = spec.lookup(ctx, key) if spec.lookup else None
+            if found:
+                self._op_update(ctx, op_id, "committed_before_kill", attempt, found)
+                ctx.log("executor", "tool.cancelled", {"tool": spec.name, "op_id": op_id, "attempt": attempt,
+                                                       "committed": True, "existing": found,
+                                                       "note": "kill switch arrived after the commit; the effect stands "
+                                                               "and is recorded for human review"})
+            else:
+                self._op_update(ctx, op_id, "cancelled_before_commit", attempt)
+                ctx.log("executor", "tool.cancelled", {"tool": spec.name, "op_id": op_id, "attempt": attempt,
+                                                       "committed": False,
+                                                       "note": "pending call cancelled by kill switch; checked by "
+                                                               "idempotency key: no commit happened"})
             raise
         except RunStopped as stop:
             self._op_update(ctx, op_id, "not_executed_kill_switch", attempt)
@@ -195,7 +207,8 @@ class Executor:
 
 
 def reconcile_open_operations(db, audit) -> list[dict]:
-    """On startup: operations left 'intent_recorded'/'committed' by a crash are checked, never re-run."""
+    """On startup: operations left 'intent_recorded'/'committed' by a crash are flagged, never re-run, and runs
+    left 'running' are closed as interrupted for human review."""
     rows = db.query("SELECT * FROM operations WHERE status IN ('intent_recorded','committed')")
     out = []
     for r in rows:
@@ -204,6 +217,16 @@ def reconcile_open_operations(db, audit) -> list[dict]:
         entry = {"op_id": r["op_id"], "tool": r["tool"], "previous_status": r["status"], "new_status": status,
                  "note": "flagged for human review; not retried automatically"}
         audit.append(run_id=r["run_id"], actor="startup", kind="operation.reconciled", data=entry)
+        out.append(entry)
+    # A run still marked 'running' at startup was cut off by a crash or restart. It is closed as interrupted and
+    # handed to a person, never resumed: the night may have moved on and its effects are only partly known.
+    for r in db.query("SELECT run_id, current_step, sim_time FROM runs WHERE status='running'"):
+        reason = "process stopped mid-run (crash or restart); not resumed; review effects before acting"
+        db.execute("UPDATE runs SET status='interrupted', final_state='needs_human_review', stop_reason=?, ended_at=?"
+                   " WHERE run_id=?", (reason, utc_now(), r["run_id"]))
+        entry = {"run_id": r["run_id"], "last_step": r["current_step"], "sim_time": r["sim_time"],
+                 "new_status": "interrupted", "final_state": "needs_human_review", "note": reason}
+        audit.append(run_id=r["run_id"], actor="startup", kind="run.interrupted", data=entry)
         out.append(entry)
     return out
 

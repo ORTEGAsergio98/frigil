@@ -20,6 +20,7 @@ decision that only a human may take.
 ```
 trigger (new reading / alarm / note, deduplicated by event_id)
   └─ ingest: validate + persist raw and normalised reading (no interpolation, no guessed unit/timezone)
+  └─ refresh: re-read door/power/controller signals that gained entries since they were read
   └─ watch:  evaluate_excursion  (deterministic, pinned profile)
   └─ if the decision fingerprint changed (verdict, recovery, new note/alarm, data quality):
        planner.propose(observation built from persisted state)  ──► list of tool calls
@@ -28,7 +29,8 @@ trigger (new reading / alarm / note, deduplicated by event_id)
               → idempotency lookup → durable intent → effect (transaction re-checks kill switch)
               → read-back verification → audit entry
   └─ pace to the next trigger (asyncio sleep, cancellable)
-end of window → final decision round → report (built from records) → final state → trace file
+end of window → final decision round → required escalation (ticket + on-duty alert for an open excursion,
+  raised by the executor if the planner left them undone) → report (built from records) → final state → trace file
 ```
 
 The LLM is **not** the state machine. The planner only proposes. All thresholds, transitions, eligibility

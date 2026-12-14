@@ -6,6 +6,7 @@ to these endpoints; it only acts through the executor's tool registry.
 
 from __future__ import annotations
 
+import hmac
 import json
 from pathlib import Path
 from typing import Literal
@@ -56,6 +57,20 @@ def create_app() -> FastAPI:
     # FRIGIL_HOST is an explicit choice and is then accepted as is (see SAFETY.md).
     if settings.host in LOCAL_HOSTS:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]", "testserver"])
+    elif not settings.console_token:
+        # Reachable from other machines means anyone on the network could press the kill switch or start runs.
+        raise RuntimeError("FRIGIL_HOST is not a local address: set FRIGIL_CONSOLE_TOKEN so the console API "
+                           "requires a token, or keep the default 127.0.0.1")
+
+    @app.middleware("http")
+    async def console_token(request: Request, call_next):
+        # Optional shared token. When FRIGIL_CONSOLE_TOKEN is set, every API call must carry it in the
+        # X-Frigil-Token header (the console asks for it once per browser tab). The page itself is static.
+        if settings.console_token and request.url.path.startswith(("/api/", "/openapi.json")):
+            given = request.headers.get("x-frigil-token", "")
+            if not hmac.compare_digest(given.encode("utf-8"), settings.console_token.encode("utf-8")):
+                return JSONResponse({"detail": "console token required"}, status_code=401)
+        return await call_next(request)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

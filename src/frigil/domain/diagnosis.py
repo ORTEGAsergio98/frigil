@@ -60,7 +60,8 @@ def diagnose(
         return eid
 
     if episode_start is None:
-        return {"evidence": evidence, "supported": [], "best": "unknown", "confidence": "none", "detail": {},
+        return {"evidence": evidence, "supported": [], "best": "unknown", "confidence": "none", "basis": "none",
+                "direct_sources": {}, "detail": {},
                 "min_independent_sources": min_sources}
     at = _dt(episode_start)
 
@@ -129,16 +130,22 @@ def diagnose(
     supported = [c for c, ids in support.items() if len(ids) >= min_sources and not conflicts[c]]
     if len(supported) == 1:
         best = supported[0]
+        # high: two or more independent sources observed the cause directly. medium: one source observed it and
+        # other sources ruled the competing causes out. The basis says which, so no reader mistakes one for the other.
         confidence = "high" if len(positive[best]) >= 2 else "medium"
+        basis = "direct" if len(positive[best]) >= 2 else "direct_plus_exclusion"
     else:
-        best, confidence = "unknown", "none"
+        best, confidence, basis = "unknown", "none", "none"
     return {
         "evidence": evidence,
         "supported": supported,
         "best": best,
         "confidence": confidence,
+        "basis": basis,
+        "direct_sources": {c: sorted({e["source"] for e in evidence if e["evidence_id"] in positive[c]}) for c in CAUSES if positive[c]},
         "detail": {c: {"positive": positive[c], "supports": support.get(c, []), "conflicts": conflicts[c]}
                    for c in CAUSES if positive[c] or conflicts[c]},
         "min_independent_sources": min_sources,
-        "rule": "a cause needs >=1 positive signal, >= min_independent_sources supporting items and no conflicting item",
+        "rule": ("a cause needs >=1 direct positive signal, >= min_independent_sources supporting items from distinct "
+                 "sources and no conflicting item; confidence is high only with >=2 direct sources"),
     }

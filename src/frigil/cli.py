@@ -3,7 +3,9 @@
   frigil serve                         start the web console (http://127.0.0.1:8765)
   frigil run S01 [--profile ID] [--planner rules|llm] [--kill-after SECONDS]
   frigil suite [--planner rules|llm]   run every built-in scenario and print a results table
-  frigil verify-audit                  recompute the audit hash chain
+  frigil run-csv EXPORT.csv --mapping MAP.json [--profile ID] [--unit FR-01]
+                                       run the watch over a temperature logger's CSV export
+  frigil verify-audit                  recompute the audit hash chain (and check it against its anchors)
   frigil check-llm                     one minimal call to check the key/model and show measured tokens and cost
 """
 
@@ -36,8 +38,8 @@ def build_runner(fast: bool = False) -> AgentRunner:
 
 
 async def run_one(runner: AgentRunner, scenario_id: str, profile: str | None, planner: str,
-                  kill_after: float | None = None) -> dict:
-    scenario = load_scenario(scenario_id)
+                  kill_after: float | None = None, scenario=None) -> dict:
+    scenario = scenario or load_scenario(scenario_id)
     profile_id = scenario.default_profile if profile == "default" else profile
     ctx = runner.create_run(scenario, profile_id, planner)
     task = runner.start(ctx)
@@ -119,6 +121,12 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--fast", action="store_true", help="no pacing between triggers")
     s = sub.add_parser("suite", help="run every built-in scenario and print a results table")
     s.add_argument("--planner", default=None, choices=planners, help="llm is the AI agent (needs .env); rules is the deterministic baseline")
+    c = sub.add_parser("run-csv", help="run the watch over a temperature logger's CSV export (no inventory attached)")
+    c.add_argument("csv", help="the logger's CSV export")
+    c.add_argument("--mapping", required=True, help="JSON file describing the export's columns (see examples/)")
+    c.add_argument("--profile", default="SYN-ALPHA", help="approved profile id, or 'none'")
+    c.add_argument("--unit", default="FR-01", help="unit id the logger belongs to")
+    c.add_argument("--planner", default=None, choices=planners, help="llm is the AI agent (needs .env); rules is the deterministic baseline")
     sub.add_parser("verify-audit", help="recompute the SHA-256 audit chain and report whether it is intact")
     sub.add_parser("check-llm", help="one planning request to the configured model: checks key, model id and plan format")
     k = sub.add_parser("rearm", help="re-arm the kill switch (human action)")
@@ -141,8 +149,19 @@ def main(argv: list[str] | None = None) -> int:
         runner = build_runner()
         print(json.dumps(runner.kill_switch.rearm(args.actor), indent=2))
         return 0
-    runner = build_runner(fast=getattr(args, "fast", False) or args.cmd == "suite")
+    runner = build_runner(fast=getattr(args, "fast", False) or args.cmd in ("suite", "run-csv"))
     planner = args.planner or runner.settings.default_planner
+    if args.cmd == "run-csv":
+        from pathlib import Path
+
+        from frigil.scenarios.logger_csv import logger_csv_scenario
+
+        profile = None if args.profile == "none" else args.profile
+        sc = logger_csv_scenario(Path(args.csv), Path(args.mapping), profile, unit_id=args.unit)
+        result = asyncio.run(run_one(runner, sc.scenario_id, profile, planner, scenario=sc))
+        print(json.dumps({k: result[k] for k in ("run_id", "scenario_id", "status", "final_state", "reason", "tool_calls",
+                                                  "model_calls", "cost_usd")}, indent=2))
+        return 0
     if args.cmd == "run":
         profile = None if args.profile == "none" else args.profile
         result = asyncio.run(run_one(runner, args.scenario, profile, planner, args.kill_after))

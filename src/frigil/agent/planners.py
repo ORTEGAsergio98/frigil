@@ -155,7 +155,7 @@ class RulesPlanner(Planner):
             acts.append(Proposal("create_ticket", {
                 "incident_id": iid, "category": "cold_chain_excursion", "priority": "P1" if v == "quarantine_required" else "P2",
                 "summary": f"Cold-chain incident on {unit}. Verdict {v}; cumulative {verdict.get('cumulative_minutes')} min "
-                           f"(synthetic). Cause {cause} ({conf}). Lots held in sandbox; decision on use/disposal is human."},
+                           f"(synthetic). Cause {cause} ({conf}). Decision on use/disposal is human."},
                 "escalate to the profile's sandbox queue"))
         if not any(n["incident_id"] == iid and n["template"] == "excursion_alert" for n in obs["notices"]) \
                 and self._once(f"n:{iid}"):
@@ -175,8 +175,8 @@ class RulesPlanner(Planner):
             return PlannerOutput([
                 Proposal("upsert_incident", {"unit_id": unit, "kind": "excursion", "status": "pending_external_decision",
                                              "cause": cause, "confidence": conf,
-                                             "summary": f"Unit back in range since {verdict.get('in_range_since')}. Stock stays held "
-                                                        "until a responsible person decides.", "evidence_ids": evidence},
+                                             "summary": f"Unit back in range since {verdict.get('in_range_since')}. Use, release or "
+                                                        "disposal waits for a responsible person.", "evidence_ids": evidence},
                          "recovery observed for the profile's recovery window"),
                 Proposal("send_notice", {"incident_id": iid, "template": "recovery_update"}, "recovery update (sandbox)"),
             ])
@@ -260,8 +260,8 @@ class RulesPlanner(Planner):
                                  "preventive, reversible quarantine (not a confirmed excursion)"))
         if not any(t["incident_id"] == iid for t in obs["tickets"]) and self._once(f"t:{iid}"):
             acts.append(Proposal("create_ticket", {"incident_id": iid, "category": "data_quality_review", "priority": "P2",
-                                                   "summary": "Telemetry quality prevents a safe conclusion. Preventive sandbox "
-                                                              "quarantine applied; please review the probe and the logger export."},
+                                                   "summary": "Telemetry quality prevents a safe conclusion; "
+                                                              "please review the probe and the logger export."},
                                  "human review of the data"))
         # Page only when the data hides a real risk signal (stuck probe, or an out-of-range episode
         # whose duration cannot be bounded). Rejected rows alone get a ticket, never an alert.
@@ -356,6 +356,14 @@ class LLMPlanner(Planner):
             ctx.check_alive()  # kill switch and limits checked before every model call
             if ctx.model_calls >= limits.max_model_calls:
                 raise RunStopped(f"model call limit {limits.max_model_calls} reached", "LIMIT_MODEL_CALLS")
+            # Budget is enforced before spending, not after: a call whose worst case could cross the cap is not sent.
+            worst = self.client.worst_case_cost(len(SYSTEM_PROMPT) + len(self.tools_text) + len(user),
+                                                limits.max_output_tokens) if hasattr(self.client, "worst_case_cost") else None
+            if worst is not None and ctx.cost_usd + worst > limits.max_run_cost_usd:
+                ctx.log("planner", "model.budget_refused", {"purpose": purpose, "spent_usd": round(ctx.cost_usd, 6),
+                                                            "worst_case_next_usd": worst, "cap_usd": limits.max_run_cost_usd})
+                raise RunStopped(f"next model call could exceed the ${limits.max_run_cost_usd} run budget "
+                                 f"(spent ${ctx.cost_usd:.4f}, worst case next ${worst:.4f})", "LIMIT_COST")
             ctx.model_calls += 1
             ctx.step = f"model:{purpose}"
             ctx.log("planner", "model.request", {"purpose": purpose, "attempt": attempt, "model": self.model,

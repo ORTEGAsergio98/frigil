@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "frigil"
-version = "0.1.0"
+version = "1.1.0"
 description = "Frigil, the fridge vigil: a sandboxed, autonomous cold-chain incident agent (synthetic data only)."
 readme = "README.md"
 license = { text = "MIT" }
